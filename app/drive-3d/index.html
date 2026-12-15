@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>AI 운전 리허설 3D 실습</title>
+<meta name="claude:search" content="1인칭 3D 운전 연습 시뮬레이터 프로토타입. 핸들이 보이는 운전석 시점으로 도로를 달리며 일시정지 표지, 어린이보호구역, 횡단보도 보행자, 신호등, 중앙선 같은 상황을 만난다. 법규를 어기면 화면에 큰 빨간 X와 함께 위반 내용과 관련 도로교통법 조항이 나온다. 날씨와 시간대가 무작위로 바뀌는 운전 연수 게임.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@500;700;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--ink:#f4f6f8;--panel:rgba(18,21,26,.82);--red:#e5262b;--ok:#22a45d;--sign:#ffd400}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:#0d1015;color:var(--ink);font:17px/1.5 "Noto Sans KR",system-ui,sans-serif;-webkit-user-select:none;user-select:none}
+button{font:inherit;cursor:pointer;border:0;border-radius:14px;min-height:48px}
+button:focus-visible{outline:3px solid var(--sign);outline-offset:3px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#c{position:fixed;inset:0;width:100%;height:100%;display:block}
+.hud{position:fixed;z-index:2;pointer-events:none}
+#spd{top:14px;left:14px;display:flex;gap:12px;align-items:center;background:var(--panel);padding:10px 16px 10px 10px;border-radius:18px}
+#lim{width:64px;height:64px;border-radius:50%;background:#fff;border:7px solid var(--red);color:#111;display:grid;place-items:center;font-weight:900;font-size:24px}
+#kmh{font-size:46px;font-weight:900;line-height:1}
+#kmh small{font-size:15px;font-weight:700;opacity:.75;margin-left:4px}
+#zone{font-size:14px;opacity:.85}
+#topR{top:14px;right:14px;display:flex;flex-direction:column;gap:8px;align-items:flex-end}
+.chip{background:var(--panel);padding:8px 14px;border-radius:12px;font-weight:700;font-size:15px}
+#vcount b{color:#ff6b6e}
+#prog{top:0;left:0;right:0;height:5px;background:rgba(255,255,255,.12)}
+#prog i{display:block;height:100%;width:0;background:var(--sign)}
+#hint{top:96px;left:50%;transform:translateX(-50%);background:var(--sign);color:#111;font-weight:900;font-size:20px;padding:10px 20px;border-radius:14px;max-width:92vw;text-align:center;display:none}
+#pad{position:fixed;z-index:3;bottom:16px;left:0;right:0;display:flex;justify-content:space-between;padding:0 16px;pointer-events:none}
+#pad div{display:flex;gap:12px}
+#pad button{pointer-events:auto;width:84px;height:84px;border-radius:22px;background:rgba(18,21,26,.7);color:#fff;font-size:18px;font-weight:900;border:2px solid rgba(255,255,255,.25);touch-action:none}
+#pad button.on{background:rgba(255,212,0,.85);color:#111}
+#pad .gas{background:rgba(34,164,93,.75)}#pad .brk{background:rgba(229,38,43,.75)}
+#keys{position:fixed;z-index:2;bottom:110px;left:50%;transform:translateX(-50%);font-size:14px;opacity:.7;background:var(--panel);padding:6px 14px;border-radius:10px;pointer-events:none;white-space:nowrap}
+@media (pointer:coarse){#keys{display:none}}
+</style>
+<canvas id="c"></canvas>
+<div class="hud" id="prog"><i></i></div>
+<div class="hud" id="spd"><div id="lim">50</div><div><div id="kmh">0<small>km/h</small></div><div id="zone">일반 도로</div></div></div>
+<div class="hud" id="topR"><div class="chip" id="cond">맑은 낮</div><div class="chip" id="vcount">위반 <b>0</b>건</div></div>
+<div class="hud" id="hint"></div>
+<div class="hud" id="keys">↑ 가속 · ↓ 브레이크 · ← → 핸들</div>
+<div id="pad">
+  <div><button data-k="left" aria-label="핸들 왼쪽">◀</button><button data-k="right" aria-label="핸들 오른쪽">▶</button></div>
+  <div><button data-k="brake" class="brk">브레이크</button><button data-k="gas" class="gas">가속</button></div>
+</div>
+
+<style>
+.ov{position:fixed;inset:0;z-index:10;display:none;align-items:center;justify-content:center;padding:16px;overflow:auto}
+.ov.show{display:flex}
+.card{background:#fff;color:#14171c;border-radius:24px;max-width:560px;width:100%;padding:28px;box-shadow:0 30px 80px rgba(0,0,0,.5)}
+.card h1{font-size:34px;line-height:1.1;margin:0 0 6px;font-weight:900}
+.card h2{font-size:22px;margin:0 0 4px;font-weight:900}
+.card p{margin:6px 0}
+.btn{background:#14171c;color:#fff;padding:12px 24px;font-weight:900;font-size:19px;width:100%;margin-top:16px}
+.btn.alt{background:#e9ecf0;color:#14171c}
+.small{font-size:13px;color:#5b6370}
+#start{background:radial-gradient(circle at 50% 30%,rgba(255,212,0,.18),transparent 60%),rgba(10,12,16,.75)}
+.varcard{display:flex;gap:14px;align-items:center;background:#14171c;color:#fff;border-radius:16px;padding:14px 16px;margin:16px 0 8px}
+.varcard b{font-size:22px;display:block}
+.varcard span{font-size:15px;opacity:.85}
+.list{margin:12px 0 0;padding:0;list-style:none;display:grid;gap:6px}
+.list li{display:flex;gap:10px;align-items:baseline;font-size:15px}
+.list li b{flex:none;width:22px;height:22px;border-radius:6px;background:#14171c;color:var(--sign);display:grid;place-items:center;font-size:13px}
+label.tg{display:flex;gap:10px;align-items:center;margin-top:12px;font-weight:700;font-size:16px}
+label.tg input{width:22px;height:22px}
+</style>
+<div class="ov show" id="start">
+  <div class="card">
+    <h1>AI 운전 리허설</h1>
+    <p>운전석에 앉아 동네 한 바퀴를 달려 보세요. 법규를 어기면 화면에 <b style="color:var(--red)">X</b> 표시와 함께 무엇이 잘못됐는지 알려 드려요.</p>
+    <div class="varcard"><div><b id="varT">오늘의 변수</b><span id="varD"></span></div></div>
+    <button class="btn alt" id="reroll" style="margin-top:4px">변수 다시 뽑기</button>
+    <ul class="list">
+      <li><b>1</b>골목 교차로 "정지" 표지</li>
+      <li><b>2</b>어린이보호구역 · 횡단보도 보행자</li>
+      <li><b>3</b>신호등 교차로</li>
+      <li><b>4</b>구간 내내 제한속도와 중앙선</li>
+    </ul>
+    <label class="tg"><input type="checkbox" id="hintOn" checked> 상황 안내 문구 보기 (처음 연습할 때 추천)</label>
+    <button class="btn" id="go">운전 시작</button>
+    <p class="small" style="margin-top:14px">안전운전 습관을 위한 참고용 연습이며 실제 운전 연수를 대체하지 않습니다. 프로토타입이라 해설은 팀 검수 전 예시이고, 법규 기준일은 2026.12.15입니다.</p>
+  </div>
+</div>
+
+<style>
+#viol{background:rgba(120,0,0,.35);flex-direction:column;gap:6px}
+#xmark{width:min(46vw,240px);height:min(46vw,240px);filter:drop-shadow(0 8px 24px rgba(0,0,0,.45))}
+#xmark line{stroke:var(--red);stroke-width:26;stroke-linecap:round;stroke-dasharray:300;stroke-dashoffset:300;animation:draw .28s ease-out forwards}
+#xmark line+line{animation-delay:.18s}
+@keyframes draw{to{stroke-dashoffset:0}}
+#viol .card{animation:pop .3s .25s both}
+@keyframes pop{from{opacity:0;transform:translateY(20px)}}
+.law{background:#fff2f2;border-left:6px solid var(--red);border-radius:10px;padding:10px 14px;margin:12px 0;font-weight:700}
+.row{display:grid;grid-template-columns:5.5em 1fr;gap:8px;margin:8px 0}
+.row b{color:#5b6370;font-size:15px}
+</style>
+<div class="ov" id="viol" role="alertdialog" aria-labelledby="vT">
+  <svg id="xmark" viewBox="0 0 200 200"><line x1="30" y1="30" x2="170" y2="170"/><line x1="170" y1="30" x2="30" y2="170"/></svg>
+  <div class="card">
+    <h1 id="vT" style="color:var(--red)"></h1>
+    <div class="row"><b>무슨 일?</b><span id="vDid"></span></div>
+    <div class="row"><b>이렇게 해요</b><span id="vShould"></span></div>
+    <div class="law" id="vLaw"></div>
+    <p class="small">법규 기준일 2026.12.15 · 팀 검수 전 예시 해설</p>
+    <button class="btn" id="cont">계속 운전하기 (Enter)</button>
+  </div>
+</div>
+
+<div class="ov" id="done" style="background:rgba(10,12,16,.8)">
+  <div class="card">
+    <h1 id="dT">도착했어요</h1>
+    <p id="dCond" class="small"></p>
+    <div style="display:flex;align-items:baseline;gap:8px;margin:14px 0 4px"><span style="font-size:56px;font-weight:900;line-height:1" id="dScore">100</span><span style="font-weight:700">안전 습관 점수</span></div>
+    <p id="dMsg"></p>
+    <ul class="list" id="dList"></ul>
+    <button class="btn" id="again">같은 변수로 다시 연습</button>
+    <button class="btn alt" id="newv">새 변수로 도전</button>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s);
+const R=THREE;
+const LAW_DATE='2026.12.15';
+
+/* ---------- 코스 정의 ---------- */
+const ALLEY=-150, ALLEY_STOP=-145.5;
+const SZ_START=-330, SZ_END=-560, CW=-450, CW_STOP=-446.5;
+const SIG=-760, SIG_STOP=-751.5;
+const FINISH=-1150;
+const GAPS=[[-147.5,-152.5],[-446.5,-451.5],[-751.5,-763.5]];
+const inGap=z=>GAPS.some(([a,b])=>z<=a+1&&z>=b-1);
+
+/* ---------- 변수(날씨·시간대) ---------- */
+const CONDS=[
+ {rain:false,night:false,name:'맑은 낮',desc:'시야가 좋아요. 기본 제한속도 50km/h'},
+ {rain:true,night:false,name:'비 오는 낮',desc:'노면이 젖어 제한속도를 20% 줄여야 해요 (50→40km/h)'},
+ {rain:false,night:true,name:'맑은 밤',desc:'어두워서 보행자가 늦게 보여요. 전조등을 켜고 천천히'},
+ {rain:true,night:true,name:'비 오는 밤',desc:'가장 어려운 조건이에요. 감속 운전 (50→40km/h)'}
+];
+let cond=CONDS[0];
+function pickCond(){let n;do{n=CONDS[Math.floor(Math.random()*CONDS.length)]}while(n===cond&&Math.random()<.7);cond=n;$('#varT').textContent='오늘의 변수 · '+cond.name;$('#varD').textContent=cond.desc}
+pickCond();
+
+/* ---------- 위반 정의 (팀 검수 DB 자리) ---------- */
+const RULES={
+ stop:{t:'일시정지 위반',law:'도로교통법 제31조 제2항 (일시정지할 장소)',did:'"정지" 표지가 있는 교차로에서 완전히 멈추지 않고 지나갔어요.',should:'정지선 앞에서 바퀴가 완전히 멈출 때까지 선 다음, 좌우를 살피고 출발해요.'},
+ school:{t:'어린이보호구역 속도 위반',law:'도로교통법 제12조 (어린이보호구역의 지정 및 관리)',did:'',should:'어린이보호구역에서는 30km/h 이하로 달리고, 아이가 갑자기 나올 수 있다고 생각하며 운전해요.'},
+ ped:{t:'보행자 보호 의무 위반',law:'도로교통법 제27조 제1항 (보행자의 보호)',did:'보행자가 횡단보도를 건너는 중인데 멈추지 않고 지나갔어요.',should:'보행자가 횡단보도를 건너고 있거나 건너려고 할 때는 정지선 앞에서 일시정지해요.'},
+ signal:{t:'신호 위반',law:'도로교통법 제5조 (신호 또는 지시에 따를 의무)',did:'빨간불일 때 정지선을 넘었어요.',should:'노란불이 켜지면 멈출 준비를 하고, 빨간불에는 정지선 앞에 정지해요.'},
+ speed:{t:'제한속도 위반',law:'도로교통법 제17조 (속도) · 시행규칙 제19조',did:'',should:'도심 일반도로는 50km/h, 비가 와서 노면이 젖으면 20% 줄인 40km/h로 달려요.'},
+ center:{t:'중앙선 침범',law:'도로교통법 제13조 제3항 (차마의 통행)',did:'노란색 중앙선을 넘어 반대 차로로 들어갔어요.',should:'중앙선 오른쪽 내 차로를 지켜요. 핸들은 조금씩, 천천히 돌려요.'}
+};
+
+/* ---------- 렌더러·장면 ---------- */
+const canvas=$('#c');
+const renderer=new R.WebGLRenderer({canvas,antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+const scene=new R.Scene();
+const camera=new R.PerspectiveCamera(70,1,0.05,900);
+scene.add(camera);
+function resize(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.fov=w<h?82:70;camera.updateProjectionMatrix()}
+addEventListener('resize',resize);resize();
+
+const hemi=new R.HemisphereLight(0xdfefff,0x4a5a3a,.9);scene.add(hemi);
+const sun=new R.DirectionalLight(0xffffff,.8);sun.position.set(30,60,20);scene.add(sun);
+const head=new R.SpotLight(0xfff4d6,0,90,.55,.5,1);camera.add(head);
+const headT=new R.Object3D();headT.position.set(0,-1.2,-20);camera.add(headT);head.target=headT;
+
+const L=c=>new R.MeshLambertMaterial({color:c});
+const B=c=>new R.MeshBasicMaterial({color:c});
+function box(w,h,d,m,x,y,z,p=scene){const o=new R.Mesh(new R.BoxGeometry(w,h,d),m);o.position.set(x,y,z);p.add(o);return o}
+function flat(w,d,m,x,z,y=.01){const o=new R.Mesh(new R.PlaneGeometry(w,d),m);o.rotation.x=-Math.PI/2;o.position.set(x,y,z);scene.add(o);return o}
+function tex(w,h,draw){const c=document.createElement('canvas');c.width=w;c.height=h;const g=c.getContext('2d');draw(g,w,h);const t=new R.CanvasTexture(c);t.anisotropy=4;return t}
+const KF='900 FS "Noto Sans KR",sans-serif';
+const font=s=>KF.replace('FS',s+'px');
+
+/* 바닥·도로 */
+const ground=flat(400,1700,L(0x55704a),0,-600,0);
+const roadMat=L(0x3b3e44);
+flat(7,1500,roadMat,0,-600,.005);
+flat(80,5,roadMat,0,ALLEY,.006);
+flat(120,7,roadMat,0,SIG,.006);
+const walk=L(0x9a9a92);
+flat(3,1500,walk,5,-600,.03);flat(3,1500,walk,-5,-600,.03);
+
+const white=B(0xf2f2f2),yellow=B(0xf2c400);
+function segs(x,w,m,gapOnlyInter){let z=50;const end=-1300;const gaps=gapOnlyInter?[GAPS[0],GAPS[2]]:GAPS;const cuts=[...gaps].sort((a,b)=>b[0]-a[0]);for(const [a,b] of cuts){if(z>a){const len=z-a;flat(w,len,m,x,z-len/2,.02)}z=b}flat(w,z-end,m,x,(z+end)/2,.02)}
+segs(-.13,.12,yellow);segs(.13,.12,yellow);
+segs(3.35,.12,white,true);segs(-3.35,.12,white,true);
+/* 오른쪽 차로 점선 없음(편도 1차로) */
+
+/* 어린이보호구역 */
+const schoolPaint=flat(7,SZ_START-SZ_END,new R.MeshLambertMaterial({color:0xa8322c}),0,(SZ_START+SZ_END)/2,.012);
+const schoolTxt=tex(512,256,(g,w,h)=>{g.fillStyle='#fff';g.font=font(84);g.textAlign='center';g.textBaseline='middle';g.fillText('어린이',w/2,70);g.fillText('보호구역',w/2,180)});
+const txtMat=new R.MeshBasicMaterial({map:schoolTxt,transparent:true});
+[-350,-520].forEach(z=>flat(3,1.6,txtMat,1.75,z,.025));
+const t30=tex(256,256,(g,w,h)=>{g.fillStyle='#fff';g.font=font(150);g.textAlign='center';g.textBaseline='middle';g.fillText('30',w/2,h/2)});
+[-365,-505].forEach(z=>flat(2,2.2,new R.MeshBasicMaterial({map:t30,transparent:true}),1.75,z,.025));
+
+/* 횡단보도·정지선 */
+function crosswalk(zc){for(let x=-3.2;x<=3.2;x+=.9)flat(.5,3,white,x,zc,.022)}
+crosswalk(CW);crosswalk(SIG+5.5);crosswalk(SIG-5.5);
+flat(3.4,.4,white,1.7,ALLEY_STOP,.022);
+flat(3.4,.4,white,1.7,CW_STOP,.022);
+flat(3.4,.4,white,1.7,SIG_STOP,.022);
+
+/* 표지판 */
+function sign(drawFn,x,z,h=2.4,size=1){const t=tex(256,256,drawFn);const m=new R.Mesh(new R.PlaneGeometry(size,size),new R.MeshBasicMaterial({map:t,transparent:true,side:R.DoubleSide}));m.position.set(x,h,z);scene.add(m);const p=new R.Mesh(new R.CylinderGeometry(.04,.04,h),L(0x888888));p.position.set(x,h/2,z-.02);scene.add(p);return m}
+const limDraw=n=>(g,w,h)=>{g.fillStyle='#fff';g.beginPath();g.arc(w/2,h/2,120,0,7);g.fill();g.lineWidth=26;g.strokeStyle='#d6201f';g.beginPath();g.arc(w/2,h/2,105,0,7);g.stroke();g.fillStyle='#111';g.font=font(n>99?90:110);g.textAlign='center';g.textBaseline='middle';g.fillText(n,w/2,h/2+6)};
+sign(limDraw(50),4.1,-20);sign(limDraw(50),4.1,-600);
+sign(limDraw(30),4.1,SZ_START+4);
+sign((g,w,h)=>{g.fillStyle='#d6201f';g.beginPath();for(let i=0;i<8;i++){const a=Math.PI/8+i*Math.PI/4;g.lineTo(w/2+120*Math.cos(a),h/2+120*Math.sin(a))}g.fill();g.strokeStyle='#fff';g.lineWidth=8;g.stroke();g.fillStyle='#fff';g.font=font(80);g.textAlign='center';g.textBaseline='middle';g.fillText('정지',w/2,h/2+4)},4.0,ALLEY_STOP+1,2.3,.9);
+sign((g,w,h)=>{g.fillStyle='#ffd400';g.beginPath();g.moveTo(w/2,14);g.lineTo(w-14,h-24);g.lineTo(14,h-24);g.closePath();g.fill();g.lineWidth=14;g.strokeStyle='#d6201f';g.stroke();g.fillStyle='#111';g.font=font(44);g.textAlign='center';g.fillText('어린이',w/2,170);g.font=font(30);g.fillText('보호구역',w/2,208)},4.1,SZ_START+18,2.4,1.1);
+
+/* 신호등 (교차로 건너편) */
+const sigGrp=new R.Group();scene.add(sigGrp);
+box(.18,6,.18,L(0x666a70),4.2,3,SIG-6,sigGrp);
+box(4,.14,.14,L(0x666a70),2.3,5.7,SIG-6,sigGrp);
+box(1.5,.5,.4,L(0x1a1c1f),1.75,5.3,SIG-6,sigGrp);
+const lamp=c=>{const m=new R.Mesh(new R.CircleGeometry(.17,20),new R.MeshBasicMaterial({color:c}));return m};
+const lamps={red:lamp(0x3a0b0b),yel:lamp(0x3a2c08),grn:lamp(0x0a2e18)};
+lamps.red.position.set(1.25,5.3,SIG-5.79);lamps.yel.position.set(1.75,5.3,SIG-5.79);lamps.grn.position.set(2.25,5.3,SIG-5.79);
+Object.values(lamps).forEach(m=>sigGrp.add(m));
+function setLamp(s){lamps.red.material.color.set(s==='red'?0xff2a2a:0x3a0b0b);lamps.yel.material.color.set(s==='yellow'?0xffc21a:0x3a2c08);lamps.grn.material.color.set(s==='green'?0x22e07a:0x0a2e18)}
+
+/* 도착 아치 */
+box(.3,5,.3,L(0x22262c),-4,2.5,FINISH);box(.3,5,.3,L(0x22262c),4,2.5,FINISH);
+const fin=tex(512,96,(g,w,h)=>{g.fillStyle='#ffd400';g.fillRect(0,0,w,h);g.fillStyle='#111';g.font=font(56);g.textAlign='center';g.textBaseline='middle';g.fillText('도착',w/2,h/2+3)});
+const finM=new R.Mesh(new R.PlaneGeometry(8.3,1.4),new R.MeshBasicMaterial({map:fin}));finM.position.set(0,5.2,FINISH);scene.add(finM);
+
+/* 건물·나무·가로등 */
+const bCols=[0xc9c2b6,0xb7bec6,0xd8cbb0,0x9aa5ad,0xcfb7a6,0xe2ddd3,0x8f9a92];
+const winTex=tex(64,128,(g,w,h)=>{g.fillStyle='#fff';g.fillRect(0,0,w,h);g.fillStyle='rgba(40,60,80,.55)';for(let y=10;y<h;y+=24)for(let x=8;x<w;x+=20)g.fillRect(x,y,12,14)});
+winTex.wrapS=winTex.wrapT=R.RepeatWrapping;
+const winMats=bCols.map(c=>new R.MeshLambertMaterial({color:c,map:winTex}));
+for(const side of [-1,1]){let z=40;while(z>-1300){const d=10+Math.random()*14;const zc=z-d/2;if(!(Math.abs(zc-ALLEY)<12||Math.abs(zc-SIG)<16)){const w=8+Math.random()*8,h=6+Math.random()*(zc<SZ_START&&zc>SZ_END?6:22);const m=box(w,h,d-1.5,winMats[Math.floor(Math.random()*winMats.length)],side*(8+w/2+Math.random()*3),h/2,zc);m.material=m.material.clone();m.material.map=winTex.clone();m.material.map.needsUpdate=true;m.material.map.repeat.set(Math.max(1,d/5),Math.max(1,h/5))}z-=d}}
+/* 학교 건물 */
+box(30,9,60,L(0xe6d7a8),-24,4.5,-440);
+const tr=new R.MeshLambertMaterial({color:0x3f7a3a}),trunk=L(0x6b4a2f);
+const lampMats=[];
+for(let z=20;z>-1300;z-=22){for(const s of [-1,1]){if(inGap(z)||Math.abs(z-ALLEY)<8||Math.abs(z-SIG)<12)continue;const t=new R.Mesh(new R.ConeGeometry(1.1,3,7),tr);t.position.set(s*5.6,3,z+s*5);scene.add(t);const k=new R.Mesh(new R.CylinderGeometry(.12,.15,1.6),trunk);k.position.set(s*5.6,.8,z+s*5);scene.add(k)}}
+const lampMat=new R.MeshBasicMaterial({color:0x777777});
+for(let z=0;z>-1300;z-=40){for(const s of [-1,1]){const p=new R.Mesh(new R.CylinderGeometry(.06,.08,6),L(0x555a60));p.position.set(s*3.9,3,z);scene.add(p);const b=new R.Mesh(new R.SphereGeometry(.22,10,8),lampMat);b.position.set(s*3.6,6,z);scene.add(b)}}
+
+/* 다른 차량 */
+function carMesh(color){const g=new R.Group();box(1.8,.7,4.2,L(color),0,.55,0,g);box(1.6,.6,2.2,L(0x2a3440),0,1.15,.2,g);box(.3,.15,.05,B(0xfff6c8),.6,.6,-2.11,g);box(.3,.15,.05,B(0xfff6c8),-.6,.6,-2.11,g);box(.35,.15,.05,B(0xd11d1d),.6,.65,2.11,g);box(.35,.15,.05,B(0xd11d1d),-.6,.65,2.11,g);scene.add(g);return g}
+const oncoming=[0x2f6fb7,0xe0e0e0,0x7a1f2b].map(c=>{const m=carMesh(c);m.rotation.y=Math.PI;return {m,z:0,v:11}});
+const crossCar=carMesh(0xd9a21b);crossCar.rotation.y=-Math.PI/2;
+
+/* 보행자 (어린이) */
+const kid=new R.Group();
+const legL=box(.12,.5,.12,L(0x24304a),-.08,.25,0,kid),legR=box(.12,.5,.12,L(0x24304a),.08,.25,0,kid);
+box(.36,.5,.22,L(0xffc21a),0,.75,0,kid);
+const hd=new R.Mesh(new R.SphereGeometry(.15,12,10),L(0xf1c7a0));hd.position.set(0,1.15,0);kid.add(hd);
+box(.3,.35,.14,L(0xd6201f),0,.8,.17,kid);
+kid.scale.setScalar(1.15);kid.rotation.y=Math.PI/2;scene.add(kid);
+
+/* 비 */
+const RN=1800,rainGeo=new R.BufferGeometry(),rp=new Float32Array(RN*3);
+for(let i=0;i<RN;i++){rp[i*3]=(Math.random()-.5)*40;rp[i*3+1]=Math.random()*20;rp[i*3+2]=-Math.random()*60+5}
+rainGeo.setAttribute('position',new R.BufferAttribute(rp,3));
+const rain=new R.Points(rainGeo,new R.PointsMaterial({color:0xb8c6d8,size:.07,transparent:true,opacity:.7}));scene.add(rain);
+
+/* ---------- 운전석: 대시보드 + 핸들 (손 없음) ---------- */
+const cockpit=new R.Group();camera.add(cockpit);
+box(1.95,.1,2.6,L(0x9b1d22),.4,-.66,-2.4,cockpit);           // 보닛
+box(2.6,.2,.7,L(0x17191d),.35,-.44,-.85,cockpit);            // 대시보드
+box(.5,.12,.06,new R.MeshBasicMaterial({color:0x0e2a3a}),0,-.36,-.6,cockpit); // 계기판
+const pillar=box(.07,1.4,.07,L(0x17191d),-.72,.05,-.75,cockpit);pillar.rotation.z=-.35;pillar.rotation.x=-.4;
+const wheel=new R.Group();wheel.position.set(0,-.3,-.55);wheel.rotation.x=-.42;cockpit.add(wheel);
+const spin=new R.Group();wheel.add(spin);
+const wm=L(0x1b1c1f),wm2=L(0x2c2e33);
+spin.add(new R.Mesh(new R.TorusGeometry(.19,.023,14,56),wm));
+const hub=new R.Mesh(new R.CylinderGeometry(.055,.06,.05,24),wm2);hub.rotation.x=Math.PI/2;spin.add(hub);
+box(.15,.03,.02,wm2,-.11,0,0,spin);box(.15,.03,.02,wm2,.11,0,0,spin);box(.03,.13,.02,wm2,0,-.11,0,spin);
+const badge=new R.Mesh(new R.CircleGeometry(.018,16),B(0xbfc5cc));badge.position.z=.027;spin.add(badge);
+box(.07,.07,.3,wm,0,0,-.18,wheel);                            // 스티어링 컬럼
+
+/* ---------- 상태 ---------- */
+let S;
+function reset(){
+ S={st:'drive',px:1.75,pz:5,yaw:0,v:0,steer:0,viol:[],done:{},spT:{},cT:0,cArm:true,alleyMin:99,
+    sig:{s:'green',t:0,trig:false},kid:{s:'idle',x:4.6},crossX:-80};
+ oncoming.forEach((c,i)=>{c.z=-120-i*140;c.m.visible=true});
+ setLamp('green');kid.position.set(4.6,0,CW);kid.visible=true;crossCar.visible=false;
+ applyCond();updVcount();
+}
+function applyCond(){
+ const n=cond.night,r=cond.rain;
+ scene.background=new R.Color(n?0x0a0f1c:r?0x8793a0:0x9fd0ff);
+ scene.fog=new R.Fog(scene.background,n?8:r?30:150,n?(r?90:130):r?240:650);
+ hemi.intensity=n?.18:r?.6:.9;sun.intensity=n?.05:r?.3:.8;head.intensity=n?2.4:0;
+ lampMat.color.set(n?0xfff1b8:0x777777);
+ roadMat.color.set(r?0x2c2f34:0x3b3e44);ground.material.color.set(n?0x26331f:0x55704a);
+ rain.visible=r;
+ $('#cond').textContent=cond.name;
+}
+const limitAt=z=>{const school=z<=SZ_START&&z>=SZ_END;const base=school?30:50;return {school,lim:Math.round(cond.rain?base*.8:base)}};
+
+/* ---------- 입력 ---------- */
+const K={gas:0,brake:0,left:0,right:0};
+const map={ArrowUp:'gas',KeyW:'gas',ArrowDown:'brake',KeyS:'brake',Space:'brake',ArrowLeft:'left',KeyA:'left',ArrowRight:'right',KeyD:'right'};
+addEventListener('keydown',e=>{if(S&&S.st==='pause'&&(e.code==='Enter'||e.code==='NumpadEnter')){e.preventDefault();resume();return}const k=map[e.code];if(k){K[k]=1;e.preventDefault()}});
+addEventListener('keyup',e=>{const k=map[e.code];if(k)K[k]=0});
+document.querySelectorAll('#pad button').forEach(b=>{const k=b.dataset.k;const on=e=>{e.preventDefault();K[k]=1;b.classList.add('on')},off=()=>{K[k]=0;b.classList.remove('on')};b.addEventListener('pointerdown',on);b.addEventListener('pointerup',off);b.addEventListener('pointercancel',off);b.addEventListener('pointerleave',off)});
+const clearKeys=()=>{for(const k in K)K[k]=0;document.querySelectorAll('#pad .on').forEach(b=>b.classList.remove('on'))};
+
+/* ---------- 소리 ---------- */
+let ac=null;
+function beep(){if(!ac)return;try{const o=ac.createOscillator(),g=ac.createGain();o.type='square';o.frequency.value=220;g.gain.setValueAtTime(.18,ac.currentTime);g.gain.exponentialRampToValueAtTime(.001,ac.currentTime+.45);o.connect(g).connect(ac.destination);o.start();o.stop(ac.currentTime+.45)}catch(e){}}
+
+/* ---------- 위반 처리 ---------- */
+function violate(key,did){
+ if(S.done[key])return;S.done[key]=true;
+ const r=RULES[key];S.viol.push({key,t:r.t,did:did||r.did});
+ $('#vT').textContent=r.t;$('#vDid').textContent=did||r.did;$('#vShould').textContent=r.should;$('#vLaw').textContent=r.law;
+ const ov=$('#viol');ov.classList.remove('show');void ov.offsetWidth;ov.classList.add('show');
+ S.st='pause';clearKeys();beep();updVcount();setTimeout(()=>$('#cont').focus(),50);
+}
+function resume(){$('#viol').classList.remove('show');S.st='drive';last=performance.now()}
+$('#cont').addEventListener('click',resume);
+function updVcount(){$('#vcount').innerHTML='위반 <b>'+S.viol.length+'</b>건'}
+
+/* ---------- 힌트 ---------- */
+function hintFor(){
+ if(!$('#hintOn').checked)return '';
+ const z=S.pz;
+ if(z<ALLEY_STOP+60&&z>ALLEY_STOP)return '앞에 "정지" 표지 · 정지선에서 완전히 멈추세요';
+ if(z<SZ_START+50&&z>SZ_START)return '곧 어린이보호구역 · '+limitAt(SZ_START-1).lim+'km/h 이하';
+ if(S.kid.s==='walk'&&z>CW_STOP-2)return '보행자가 건너고 있어요 · 정지선 앞에서 멈추세요';
+ if(z<SIG_STOP+110&&z>SIG_STOP){const s=S.sig.s;return s==='green'?'신호등 교차로 · 신호가 바뀔 수 있어요':s==='yellow'?'노란불 · 멈출 준비':'빨간불 · 정지선 앞에 정지'}
+ return '';
+}
+
+/* ---------- 루프 ---------- */
+let last=performance.now();
+function frame(now){
+ requestAnimationFrame(frame);
+ let dt=Math.min((now-last)/1000,.05);last=now;
+ if(S&&S.st==='drive')step(dt);
+ if(S)render(dt);
+ renderer.render(scene,camera);
+}
+function crossed(prev,cur,line){return prev>line&&cur<=line}
+function step(dt){
+ const prev=S.pz;
+ /* 속도 */
+ if(K.gas)S.v+=3.4*dt*(1-S.v/27);
+ if(K.brake)S.v-=8*dt;
+ if(!K.gas&&!K.brake)S.v-=.7*dt;
+ S.v=Math.max(0,Math.min(27,S.v));
+ /* 핸들 */
+ const tgt=(K.right?1:0)-(K.left?1:0);
+ const rate=tgt?2.4:3.6;
+ S.steer+=Math.sign(tgt-S.steer)*Math.min(Math.abs(tgt-S.steer),rate*dt);
+ S.yaw-=S.steer*.38*Math.min(S.v/12,1)*dt;
+ if(!tgt)S.yaw*=1-Math.min(1,.8*dt*Math.min(S.v/10,1)); // 직진 복원(약하게)
+ S.yaw=Math.max(-.6,Math.min(.6,S.yaw));
+ S.px+=-Math.sin(S.yaw)*S.v*dt;S.pz+=-Math.cos(S.yaw)*S.v*dt;
+ if(S.px>3.0){S.px=3.0;S.yaw=Math.max(S.yaw,0)*.5}
+ if(S.px<-3.0){S.px=-3.0;S.yaw=Math.min(S.yaw,0)*.5}
+ const kmh=S.v*3.6,cur=S.pz;
+
+ /* 1. 일시정지 */
+ if(cur<ALLEY_STOP+25&&cur>ALLEY_STOP-1)S.alleyMin=Math.min(S.alleyMin,kmh);
+ if(crossed(prev,cur,ALLEY_STOP)&&S.alleyMin>2)violate('stop','"정지" 표지 앞에서 가장 느렸을 때도 '+Math.round(S.alleyMin)+'km/h였어요. 완전히 멈추지 않았어요.');
+
+ /* 2. 보행자 */
+ const k=S.kid;
+ if(k.s==='idle'&&cur<CW+80)k.s='walk';
+ if(k.s==='walk'){k.x-=1.1*dt;if(k.x<-4.6)k.s='gone'}
+ const onCw=k.s==='walk'&&k.x>-3.8;
+ if(onCw&&crossed(prev,cur,CW+1.5))violate('ped');
+ if(onCw&&Math.abs(cur-CW)<2.6&&Math.abs(S.px-k.x)<1.3){S.v=0;violate('ped','횡단보도에서 보행자와 부딪힐 뻔했어요. 정지선 앞에서 멈추지 않았어요.')}
+
+ /* 3. 신호 */
+ const g=S.sig;
+ if(g.s==='green'&&!g.trig&&cur<SIG_STOP+90){g.s='yellow';g.t=3;g.trig=true}
+ else if(g.s==='yellow'){g.t-=dt;if(g.t<=0){g.s='red';g.t=9;S.crossX=-60}}
+ else if(g.s==='red'){g.t-=dt;if(g.t<=0)g.s='green'}
+ setLamp(g.s);
+ if(crossed(prev,cur,SIG_STOP)&&g.s==='red')violate('signal');
+
+ /* 4. 속도 */
+ const {school,lim}=limitAt(cur);const zk=school?'school':'speed';
+ if(kmh>lim+2){S.spT[zk]=(S.spT[zk]||0)+dt;if(S.spT[zk]>1.5)violate(zk,'제한속도 '+lim+'km/h 구간에서 '+Math.round(kmh)+'km/h로 달렸어요.'+(cond.rain?' 비가 와서 제한속도가 20% 낮아진 상태예요.':''))}else S.spT[zk]=0;
+
+ /* 5. 중앙선 */
+ if(S.px<.7&&!inGap(cur)){S.cT+=dt;if(S.cT>.4&&S.cArm){S.cArm=false;S.done.center=false;violate('center')}}else S.cT=0;
+ if(S.px>1.3)S.cArm=true;
+
+ /* 다른 차 */
+ for(const c of oncoming){
+  let nz=c.z+c.v*dt;
+  if(g.s!=='green'&&c.z<SIG-12&&nz>=SIG-12)nz=SIG-12;
+  if(k.s==='walk'&&c.z<CW-3&&nz>=CW-3)nz=CW-3;
+  c.z=nz;
+  if(c.z>S.pz+30)c.z=S.pz-220-Math.random()*160;
+  if(c.m.visible&&Math.abs(c.z-S.pz)<4&&Math.abs(-1.75-S.px)<1.8){S.v=0;S.px=Math.max(S.px,1.0);S.yaw=0;c.z=S.pz-300;if(!S.done.center||S.cArm){S.cArm=false;S.done.center=false;violate('center','중앙선을 넘어 마주 오는 차와 부딪힐 뻔했어요.')}}
+ }
+ if(g.s==='red'){S.crossX+=13*dt}
+
+ /* 도착 */
+ if(cur<=FINISH)finish();
+}
+function render(dt){
+ camera.position.set(S.px-.38*Math.cos(S.yaw),1.22,S.pz+.38*Math.sin(S.yaw));
+ camera.rotation.set(0,S.yaw,0);
+ spin.rotation.z=-S.steer*2.2;
+ for(const c of oncoming)c.m.position.set(-1.75,0,c.z);
+ crossCar.visible=S.sig.s==='red'&&S.crossX<60;crossCar.position.set(S.crossX,0,SIG-1.75);
+ const k=S.kid;kid.position.set(k.x,0,CW);kid.visible=k.s!=='gone';
+ const sw=k.s==='walk'?Math.sin(performance.now()/120)*.5:0;legL.rotation.x=sw;legR.rotation.x=-sw;
+ if(rain.visible){const p=rainGeo.attributes.position.array;for(let i=0;i<RN;i++){p[i*3+1]-=22*dt;if(p[i*3+1]<0)p[i*3+1]+=20}rainGeo.attributes.position.needsUpdate=true;rain.position.set(camera.position.x,0,camera.position.z)}
+ const kmh=Math.round(S.v*3.6),{school,lim}=limitAt(S.pz);
+ $('#kmh').firstChild.nodeValue=kmh;
+ $('#kmh').style.color=kmh>lim+2?'#ff6b6e':'';
+ $('#lim').textContent=lim;$('#zone').textContent=school?'어린이보호구역':(cond.rain?'일반 도로 · 빗길 감속':'일반 도로');
+ $('#prog i').style.width=Math.min(100,(5-S.pz)/(5-FINISH)*100)+'%';
+ const h=hintFor(),hb=$('#hint');if(h){hb.textContent=h;hb.style.display='block'}else hb.style.display='none';
+}
+
+/* ---------- 시작·종료 ---------- */
+function start(){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)()}catch(e){}$('#start').classList.remove('show');$('#done').classList.remove('show');reset();last=performance.now()}
+function finish(){
+ S.st='done';clearKeys();
+ const n=S.viol.length,score=Math.max(0,100-n*15);
+ $('#dT').textContent=n?'도착했어요':'위반 없이 도착했어요';
+ $('#dCond').textContent='오늘의 변수: '+cond.name+' · 법규 기준일 '+LAW_DATE;
+ $('#dScore').textContent=score;
+ $('#dMsg').textContent=n?'아래 상황을 다시 연습해 보세요. 같은 상황을 반복하면 습관이 됩니다.':'모든 상황에서 안전하게 판단했어요. 다른 변수로도 도전해 보세요.';
+ $('#dList').innerHTML=n?S.viol.map(v=>'<li><b style="color:#ff6b6e">✕</b><span><strong></strong> · <span></span></span></li>').join(''):'<li><b style="color:#22e07a">✓</b>위반 0건</li>';
+ if(n)[...$('#dList').children].forEach((li,i)=>{li.querySelector('strong').textContent=S.viol[i].t;li.querySelector('span span').textContent=RULES[S.viol[i].key].should});
+ $('#done').classList.add('show');setTimeout(()=>$('#again').focus(),50);
+}
+$('#go').addEventListener('click',start);
+$('#reroll').addEventListener('click',pickCond);
+$('#again').addEventListener('click',start);
+$('#newv').addEventListener('click',()=>{pickCond();start()});
+
+reset();S.st='idle';
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
